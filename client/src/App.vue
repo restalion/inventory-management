@@ -1,42 +1,19 @@
 <template>
   <div class="app">
-    <header class="top-nav">
-      <div class="nav-container">
-        <div class="logo">
-          <h1>{{ t('nav.companyName') }}</h1>
-          <span class="subtitle">{{ t('nav.subtitle') }}</span>
-        </div>
-        <nav class="nav-tabs">
-          <router-link to="/" :class="{ active: $route.path === '/' }">
-            {{ t('nav.overview') }}
-          </router-link>
-          <router-link to="/inventory" :class="{ active: $route.path === '/inventory' }">
-            {{ t('nav.inventory') }}
-          </router-link>
-          <router-link to="/orders" :class="{ active: $route.path === '/orders' }">
-            {{ t('nav.orders') }}
-          </router-link>
-          <router-link to="/spending" :class="{ active: $route.path === '/spending' }">
-            {{ t('nav.finance') }}
-          </router-link>
-          <router-link to="/demand" :class="{ active: $route.path === '/demand' }">
-            {{ t('nav.demandForecast') }}
-          </router-link>
-          <router-link to="/reports" :class="{ active: $route.path === '/reports' }">
-            Reports
-          </router-link>
-        </nav>
-        <LanguageSwitcher />
-        <ProfileMenu
-          @show-profile-details="showProfileDetails = true"
-          @show-tasks="showTasks = true"
-        />
-      </div>
-    </header>
-    <FilterBar />
-    <main class="main-content">
-      <router-view />
-    </main>
+    <Sidebar
+      @show-profile-details="showProfileDetails = true"
+      @show-tasks="showTasks = true"
+    />
+
+    <!-- Right-hand content column: FilterBar + router views.
+         A CSS custom property mirrors the sidebar width so this column
+         can shift left/right smoothly as the sidebar collapses. -->
+    <div class="app__content">
+      <FilterBar />
+      <main class="main-content">
+        <router-view />
+      </main>
+    </div>
 
     <ProfileDetailsModal
       :is-open="showProfileDetails"
@@ -58,25 +35,21 @@
 import { ref, onMounted, computed } from 'vue'
 import { api } from './api'
 import { useAuth } from './composables/useAuth'
-import { useI18n } from './composables/useI18n'
 import FilterBar from './components/FilterBar.vue'
-import ProfileMenu from './components/ProfileMenu.vue'
 import ProfileDetailsModal from './components/ProfileDetailsModal.vue'
 import TasksModal from './components/TasksModal.vue'
-import LanguageSwitcher from './components/LanguageSwitcher.vue'
+import Sidebar from './components/Sidebar.vue'
 
 export default {
   name: 'App',
   components: {
     FilterBar,
-    ProfileMenu,
     ProfileDetailsModal,
     TasksModal,
-    LanguageSwitcher
+    Sidebar
   },
   setup() {
     const { currentUser } = useAuth()
-    const { t } = useI18n()
     const showProfileDetails = ref(false)
     const showTasks = ref(false)
     const apiTasks = ref([])
@@ -149,7 +122,6 @@ export default {
     onMounted(loadTasks)
 
     return {
-      t,
       showProfileDetails,
       showTasks,
       tasks,
@@ -176,104 +148,51 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* ── App shell ──────────────────────────────────────────────────────────── */
 .app {
   display: flex;
-  flex-direction: column;
   min-height: 100vh;
 }
 
-.top-nav {
-  background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
-  position: sticky;
-  top: 0;
-  z-index: 100;
-}
-
-.nav-container {
-  max-width: 1600px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  padding: 0 2rem;
-  height: 70px;
-}
-
-.nav-container > .nav-tabs {
-  margin-left: auto;
-  margin-right: 1rem;
-}
-
-.nav-container > .language-switcher {
-  margin-right: 1rem;
-}
-
-.logo {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-}
-
-.logo h1 {
-  font-size: 1.375rem;
-  font-weight: 700;
-  color: #0f172a;
-  letter-spacing: -0.025em;
-}
-
-.subtitle {
-  font-size: 0.813rem;
-  color: #64748b;
-  font-weight: 400;
-  padding-left: 0.75rem;
-  border-left: 1px solid #e2e8f0;
-}
-
-.nav-tabs {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.nav-tabs a {
-  padding: 0.625rem 1.25rem;
-  color: #64748b;
-  text-decoration: none;
-  font-weight: 500;
-  font-size: 0.938rem;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-  position: relative;
-}
-
-.nav-tabs a:hover {
-  color: #0f172a;
-  background: #f1f5f9;
-}
-
-.nav-tabs a.active {
-  color: #2563eb;
-  background: #eff6ff;
-}
-
-.nav-tabs a.active::after {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #2563eb;
-}
-
-.main-content {
+/* Content column sits to the right of the fixed sidebar.
+   We use a left-margin equal to the sidebar width so it doesn't slide under.
+   The sidebar component drives width changes; we match them here with the
+   same transition timing so content and sidebar animate in lockstep. */
+.app__content {
   flex: 1;
-  max-width: 1600px;
+  min-width: 0; /* prevent flex children from overflowing on narrow tables */
+  /* Default: offset for expanded sidebar (220px) */
+  margin-left: 220px;
+  transition: margin-left 200ms ease;
+}
+
+/* When the sidebar is collapsed (64px) the content shifts left.
+   We detect collapse state via the data attribute set on <body> by the
+   Sidebar component — but the simpler CSS-only approach is to mirror the
+   sidebar's width via a custom property.  Instead we use a sibling selector
+   trick: the Sidebar renders first, so we can use :has() on .app. */
+.app:has(.sidebar--collapsed) .app__content {
+  margin-left: 64px;
+}
+
+/* Mobile: sidebar hides entirely, content fills full width with top padding
+   for the hamburger button (40px button + ~14px top offset + 8px gap ≈ 62px) */
+@media (max-width: 639px) {
+  .app__content {
+    margin-left: 0;
+    padding-top: 62px;
+  }
+}
+
+/* ── Main content area ──────────────────────────────────────────────────── */
+.main-content {
+  max-width: 1400px;
   width: 100%;
   margin: 0 auto;
   padding: 1.5rem 2rem;
 }
 
+/* ── Page header ────────────────────────────────────────────────────────── */
 .page-header {
   margin-bottom: 1.5rem;
 }
@@ -291,6 +210,7 @@ body {
   font-size: 0.938rem;
 }
 
+/* ── Stats grid ─────────────────────────────────────────────────────────── */
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -343,6 +263,7 @@ body {
   color: #2563eb;
 }
 
+/* ── Cards ──────────────────────────────────────────────────────────────── */
 .card {
   background: white;
   border-radius: 10px;
@@ -367,6 +288,7 @@ body {
   letter-spacing: -0.025em;
 }
 
+/* ── Tables ─────────────────────────────────────────────────────────────── */
 .table-container {
   overflow-x: auto;
 }
@@ -407,6 +329,7 @@ tbody tr:hover {
   background: #f8fafc;
 }
 
+/* ── Badges ─────────────────────────────────────────────────────────────── */
 .badge {
   display: inline-block;
   padding: 0.313rem 0.75rem;
@@ -467,6 +390,7 @@ tbody tr:hover {
   color: #1e40af;
 }
 
+/* ── Utility states ─────────────────────────────────────────────────────── */
 .loading {
   text-align: center;
   padding: 3rem;
