@@ -106,6 +106,10 @@ export default {
     title: '注文',
     description: '顧客注文の表示と管理',
     allOrders: 'すべての注文',
+    submittedSection: '提出済み注文',
+    leadTime: 'リードタイム',
+    leadTimeDays: '{days}日',
+    submittedDate: '提出日',
     totalOrders: '総注文数',
     totalRevenue: '総収益',
     avgOrderValue: '平均注文額',
@@ -126,6 +130,29 @@ export default {
       status: 'ステータス',
       expectedDelivery: '予定配達日',
       actualDelivery: '実際の配達日'
+    }
+  },
+
+  // Restocking
+  restocking: {
+    title: '再発注',
+    description: '予算を設定して、需要予測に基づく再発注を送信します。',
+    budgetLabel: '利用可能予算',
+    totalCost: '合計コスト',
+    itemsCount: '品目数',
+    remaining: '残額',
+    placeOrder: '発注する',
+    submitting: '送信中…',
+    successMessage: '注文が送信されました。注文タブで確認できます。',
+    viewOrders: '注文を表示',
+    noRecommendations: 'この予算では推奨できる品目がありません。予算を増やしてください。',
+    table: {
+      sku: 'SKU',
+      item: '品目',
+      category: 'カテゴリ',
+      quantity: '数量',
+      unitCost: '単価',
+      lineTotal: '小計'
     }
   },
 

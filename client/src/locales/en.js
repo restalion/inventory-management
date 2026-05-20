@@ -106,6 +106,10 @@ export default {
     title: 'Orders',
     description: 'View and manage customer orders',
     allOrders: 'All Orders',
+    submittedSection: 'Submitted Orders',
+    leadTime: 'Lead Time',
+    leadTimeDays: '{days} days',
+    submittedDate: 'Submitted',
     totalOrders: 'Total Orders',
     totalRevenue: 'Total Revenue',
     avgOrderValue: 'Avg Order Value',
@@ -126,6 +130,29 @@ export default {
       status: 'Status',
       expectedDelivery: 'Expected Delivery',
       actualDelivery: 'Actual Delivery'
+    }
+  },
+
+  // Restocking
+  restocking: {
+    title: 'Restocking',
+    description: 'Set your budget and submit restocking orders for forecasted demand.',
+    budgetLabel: 'Available Budget',
+    totalCost: 'Total Cost',
+    itemsCount: 'Items',
+    remaining: 'Remaining',
+    placeOrder: 'Place Order',
+    submitting: 'Submitting…',
+    successMessage: 'Order submitted. View it in the Orders tab.',
+    viewOrders: 'View Orders',
+    noRecommendations: 'No items can be recommended at this budget. Increase the budget to see suggestions.',
+    table: {
+      sku: 'SKU',
+      item: 'Item',
+      category: 'Category',
+      quantity: 'Quantity',
+      unitCost: 'Unit Cost',
+      lineTotal: 'Line Total'
     }
   },
 

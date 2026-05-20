@@ -27,9 +27,50 @@
         </div>
       </div>
 
+      <!-- Submitted Orders section — only shown when at least one RST- order exists.
+           RST- is the prefix the backend assigns to internally-submitted restocking orders
+           so we can separate them from externally-placed customer orders. -->
+      <div v-if="submittedOrders.length > 0" class="card">
+        <div class="card-header">
+          <h3 class="card-title">{{ t('orders.submittedSection') }} ({{ submittedOrders.length }})</h3>
+        </div>
+        <div class="table-container">
+          <table class="orders-table">
+            <thead>
+              <tr>
+                <th class="col-order-number">{{ t('orders.table.orderNumber') }}</th>
+                <th class="col-items">{{ t('orders.table.items') }}</th>
+                <th class="col-status">{{ t('orders.table.status') }}</th>
+                <th class="col-date">{{ t('orders.submittedDate') }}</th>
+                <th class="col-date">{{ t('orders.table.expectedDelivery') }}</th>
+                <th class="col-lead">{{ t('orders.leadTime') }}</th>
+                <th class="col-value">{{ t('orders.table.totalValue') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="order in submittedOrders" :key="order.id">
+                <td class="col-order-number"><strong>{{ order.order_number }}</strong></td>
+                <td class="col-items">{{ t('orders.itemsCount', { count: order.items.length }) }}</td>
+                <td class="col-status">
+                  <span :class="['badge', getOrderStatusClass(order.status)]">
+                    {{ t(`status.${order.status.toLowerCase()}`) }}
+                  </span>
+                </td>
+                <td class="col-date">{{ formatDate(order.order_date) }}</td>
+                <td class="col-date">{{ formatDate(order.expected_delivery) }}</td>
+                <td class="col-lead">{{ t('orders.leadTimeDays', { days: getLeadTimeDays(order) }) }}</td>
+                <td class="col-value"><strong>{{ currencySymbol }}{{ order.total_value.toLocaleString() }}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- All Orders — shows only regular (non-RST-) orders to avoid double-counting
+           submitted restocking orders that appear in the Submitted section above. -->
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">{{ t('orders.allOrders') }} ({{ orders.length }})</h3>
+          <h3 class="card-title">{{ t('orders.allOrders') }} ({{ regularOrders.length }})</h3>
         </div>
         <div class="table-container">
           <table class="orders-table">
@@ -45,7 +86,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="order in orders" :key="order.id">
+              <tr v-for="order in regularOrders" :key="order.id">
                 <td class="col-order-number"><strong>{{ order.order_number }}</strong></td>
                 <td class="col-customer">{{ translateCustomerName(order.customer) }}</td>
                 <td class="col-items">
@@ -129,6 +170,30 @@ export default {
       loadOrders()
     })
 
+    // RST- is the prefix the backend uses for internally-submitted restocking orders.
+    // Splitting on this prefix keeps the two tables visually and semantically distinct.
+    const submittedOrders = computed(() => {
+      return orders.value
+        .filter(order => order.order_number.startsWith('RST-'))
+        // Show newest first so the most recently submitted order is at the top
+        .sort((a, b) => new Date(b.order_date) - new Date(a.order_date))
+    })
+
+    // Regular customer orders — preserve existing ascending sort from loadOrders
+    const regularOrders = computed(() => {
+      return orders.value.filter(order => !order.order_number.startsWith('RST-'))
+    })
+
+    // Lead time in whole days between order placement and expected delivery.
+    // Math.round handles any fractional days that could arise from timezone
+    // differences in the ISO strings the backend produces.
+    const getLeadTimeDays = (order) => {
+      const orderDate = new Date(order.order_date)
+      const deliveryDate = new Date(order.expected_delivery)
+      if (isNaN(orderDate.getTime()) || isNaN(deliveryDate.getTime())) return 0
+      return Math.round((deliveryDate - orderDate) / 86400000)
+    }
+
     const getOrdersByStatus = (status) => {
       return orders.value.filter(order => order.status === status)
     }
@@ -160,6 +225,9 @@ export default {
       loading,
       error,
       orders,
+      submittedOrders,
+      regularOrders,
+      getLeadTimeDays,
       getOrdersByStatus,
       getOrderStatusClass,
       formatDate,
@@ -197,6 +265,10 @@ export default {
 
 .col-date {
   width: 140px;
+}
+
+.col-lead {
+  width: 110px;
 }
 
 .col-value {

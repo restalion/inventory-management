@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
@@ -5,6 +6,11 @@ from pydantic import BaseModel
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
 
 app = FastAPI(title="Factory Inventory Management System")
+
+# Fixed lead time for internally-submitted restocking orders. In a real system
+# this would come from supplier contracts or per-category SLAs; for the demo a
+# constant keeps the flow predictable and easy to demo.
+RESTOCKING_LEAD_TIME_DAYS = 7
 
 # Quarter mapping for date filtering
 QUARTER_MAP = {
@@ -119,6 +125,29 @@ class CreatePurchaseOrderRequest(BaseModel):
     unit_cost: float
     expected_delivery_date: str
     notes: Optional[str] = None
+
+class RestockingRecommendationItem(BaseModel):
+    sku: str
+    name: str
+    category: str
+    quantity: int
+    unit_cost: float
+    line_total: float
+
+class RestockingRecommendationsResponse(BaseModel):
+    items: List[RestockingRecommendationItem]
+    total_cost: float
+    budget: float
+    items_count: int
+
+class CreateRestockingOrderItem(BaseModel):
+    sku: str
+    name: str
+    quantity: int
+    unit_price: float
+
+class CreateRestockingOrderRequest(BaseModel):
+    items: List[CreateRestockingOrderItem]
 
 # API endpoints
 @app.get("/")
@@ -303,6 +332,131 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.get("/api/restocking/recommendations", response_model=RestockingRecommendationsResponse)
+def get_restocking_recommendations(budget: float = 0):
+    """Recommend SKUs to restock based on largest demand gap, fit within budget.
+
+    Demand forecasts have no unit cost field, so we join to inventory_items via
+    SKU to price each candidate. Items whose SKU is not in inventory are skipped
+    (no way to price them).
+    """
+    # Build SKU -> inventory lookup once. Demand forecasts and inventory share
+    # the SKU as the cross-reference key.
+    inventory_by_sku = {item["sku"]: item for item in inventory_items}
+
+    # Candidate set: positive demand gap AND priceable (SKU has an inventory entry).
+    candidates = []
+    for forecast in demand_forecasts:
+        gap = forecast["forecasted_demand"] - forecast["current_demand"]
+        if gap <= 0:
+            continue
+        inv = inventory_by_sku.get(forecast["item_sku"])
+        if not inv:
+            continue
+        candidates.append({
+            "sku": forecast["item_sku"],
+            "name": forecast["item_name"],
+            "category": inv["category"],
+            "unit_cost": inv["unit_cost"],
+            "gap": gap,
+        })
+
+    # Rank by largest demand gap first.
+    candidates.sort(key=lambda c: c["gap"], reverse=True)
+
+    # Greedy fill: for each candidate, take min(gap, what budget still affords).
+    # Stop early once nothing further is affordable to avoid scanning the tail.
+    remaining = float(budget)
+    items: List[dict] = []
+    for c in candidates:
+        if c["unit_cost"] <= 0:
+            continue
+        max_affordable = int(remaining // c["unit_cost"])
+        if max_affordable <= 0:
+            # Nothing fits at this unit cost; cheaper items may still fit later
+            # in the list, so we continue rather than break.
+            continue
+        qty = min(c["gap"], max_affordable)
+        if qty <= 0:
+            continue
+        line_total = round(qty * c["unit_cost"], 2)
+        items.append({
+            "sku": c["sku"],
+            "name": c["name"],
+            "category": c["category"],
+            "quantity": qty,
+            "unit_cost": c["unit_cost"],
+            "line_total": line_total,
+        })
+        remaining -= line_total
+
+    total_cost = round(sum(i["line_total"] for i in items), 2)
+    return {
+        "items": items,
+        "total_cost": total_cost,
+        "budget": float(budget),
+        "items_count": len(items),
+    }
+
+
+@app.post("/api/restocking/orders")
+def create_restocking_order(request: CreateRestockingOrderRequest):
+    """Submit a restocking order. Appends to the in-memory `orders` list so the
+    new order is immediately visible via GET /api/orders. Data resets when the
+    server restarts (no persistence layer in this demo).
+    """
+    if not request.items:
+        raise HTTPException(status_code=400, detail="Order must contain at least one item")
+
+    # Generate the next RST- order number by counting existing restocking orders.
+    # Prefix "RST-" is the convention the frontend uses to detect submitted
+    # restocking orders and surface them in a separate section.
+    existing_rst_count = sum(
+        1 for o in orders if str(o.get("order_number", "")).startswith("RST-")
+    )
+    order_number = f"RST-2025-{existing_rst_count + 1:04d}"
+
+    # Derive warehouse/category from inventory by looking up each item's SKU.
+    # If items span multiple warehouses or categories, mark the field "Mixed"
+    # so downstream filters don't accidentally bucket the order incorrectly.
+    inventory_by_sku = {item["sku"]: item for item in inventory_items}
+    warehouses = {inventory_by_sku[i.sku]["warehouse"] for i in request.items if i.sku in inventory_by_sku}
+    categories = {inventory_by_sku[i.sku]["category"] for i in request.items if i.sku in inventory_by_sku}
+    warehouse = next(iter(warehouses)) if len(warehouses) == 1 else "Mixed"
+    category = next(iter(categories)) if len(categories) == 1 else "Mixed"
+
+    now = datetime.now()
+    expected = now + timedelta(days=RESTOCKING_LEAD_TIME_DAYS)
+    total_value = round(sum(i.quantity * i.unit_price for i in request.items), 2)
+
+    new_order = {
+        "id": f"rst-{existing_rst_count + 1}",
+        "order_number": order_number,
+        "customer": "Internal Restocking",
+        "items": [
+            {
+                "sku": i.sku,
+                "name": i.name,
+                "quantity": i.quantity,
+                "unit_price": i.unit_price,
+            }
+            for i in request.items
+        ],
+        "status": "Processing",
+        "warehouse": warehouse,
+        "category": category,
+        "order_date": now.isoformat(),
+        "expected_delivery": expected.isoformat(),
+        "total_value": total_value,
+        "actual_delivery": None,
+    }
+
+    # Append to the shared in-memory list. Every endpoint that reads `orders`
+    # sees this mutation immediately (same list object imported across modules).
+    orders.append(new_order)
+    return new_order
+
 
 if __name__ == "__main__":
     import uvicorn
